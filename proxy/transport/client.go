@@ -94,6 +94,9 @@ type Transport struct {
 	storageConnector storage.NetConnector
 	store            *VirtualStorage
 	gate             *adnl.Gateway
+	newGate          func() (*adnl.Gateway, error) // see rotate.go
+	spare            [spareGates - 1]*adnl.Gateway
+	history          map[string]*serverHistory
 
 	activeSites map[string]*siteInfo
 	dns         *dnsCache
@@ -119,6 +122,7 @@ func NewTransport(gate *adnl.Gateway, dht DHT, resolver Resolver, storeConn stor
 		dns:              newDNSCache(),
 		dhtCache:         map[string]*dhtRecord{},
 		servers:          map[string]*serverClient{},
+		history:          map[string]*serverHistory{},
 	}
 	t.dialRLDP = t.connectRLDP
 	t.globalCtx, t.stop = context.WithCancel(context.Background())
@@ -180,8 +184,9 @@ func (t *Transport) forgetSite(host string, info *siteInfo) {
 	t.mx.Unlock()
 }
 
+// connectRLDP runs with t.mx held (serverFor).
 func (t *Transport) connectRLDP(key ed25519.PublicKey, addr, host string) (RLDP, error) {
-	a, err := t.gate.RegisterClient(addr, key)
+	a, err := t.gateForLocked(serverKey(key)).RegisterClient(addr, key)
 	if err != nil {
 		return nil, fmt.Errorf("failed to init adnl for rldp connection %s, err: %w", addr, err)
 	}
@@ -323,7 +328,7 @@ func (t *Transport) RoundTrip(request *http.Request) (_ *http.Response, err erro
 			if client == nil { // dropped between actorFor and here
 				continue
 			}
-			resp, err := t.doRldpHttp(client, host, request)
+			resp, err := t.doRldpHttp(act.server, host, request, retryable)
 			if err == nil {
 				atomic.StoreInt64(&act.server.lastHeaderAt, time.Now().UnixNano())
 				if attempt > 0 {
@@ -494,7 +499,10 @@ func (t *Transport) doTorrent(bag *bagInfo, request *http.Request, si *siteInfo)
 	return httpResp, nil
 }
 
-func (t *Transport) doRldpHttp(client RLDP, host string, request *http.Request) (*http.Response, error) {
+// movable: the request may be sent a second time if the connection is replaced before any of its
+// body arrived (rotate.go).
+func (t *Transport) doRldpHttp(sc *serverClient, host string, request *http.Request, movable bool) (*http.Response, error) {
+	client := sc.rl
 	qid := make([]byte, 32)
 	_, err := rand.Read(qid)
 	if err != nil {
@@ -632,12 +640,14 @@ func (t *Transport) doRldpHttp(client RLDP, host string, request *http.Request) 
 		go func() {
 			seqno := int32(0)
 			for withPayload {
-				var part PayloadPart
-				err := client.DoQuery(request.Context(), _RLDPMaxAnswerSize*1000, GetNextPayloadPart{
-					ID:           qid,
-					Seqno:        seqno,
-					MaxChunkSize: _ChunkSize * 100,
-				}, &part)
+				part, err := t.nextPart(request.Context(), sc, host+request.URL.Path, qid, seqno, movable && seqno == 0)
+				if errors.Is(err, errMoved) {
+					if err = t.moveBody(request, host, httpResp, dr); err == nil {
+						dr.Finish()
+						return
+					}
+					log.Debug().Err(err).Str("host", host).Msg("body not moved to the new connection")
+				}
 				if err != nil {
 					_ = dr.Close()
 					return

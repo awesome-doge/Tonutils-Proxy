@@ -25,6 +25,7 @@ func main() {
 	var blockHttp = flag.Bool("no-http", false, "Block ordinary http requests")
 	var networkConfigPath = flag.String("global-config", "", "path to ton network config file")
 	// ton2web fork
+	var debugRotate = flag.Bool("debug-rotate", false, "trials only: /debug/rotate?host= on -debug-addr replaces the connection that host uses")
 	var debugAddr = flag.String("debug-addr", "", "serve /debug/vars and /debug/pprof on this addr (keep it on localhost)")
 	var headerTimeout = flag.Duration("rldp-header-timeout", transport.RLDPHeaderTimeout, "drop an RLDP connection that sends no response header within this, and retry once")
 	var storageUpload = flag.Bool("storage-upload", transport.StorageUpload, "seed TON Storage bags that were visited")
@@ -48,6 +49,13 @@ func main() {
 	if *debugAddr != "" {
 		mux := http.NewServeMux()
 		mux.Handle("/debug/vars", expvar.Handler())
+		if *debugRotate {
+			mux.HandleFunc("/debug/rotate", func(w http.ResponseWriter, r *http.Request) {
+				if err := proxy.RotateServerOf(r.URL.Query().Get("host")); err != nil {
+					http.Error(w, err.Error(), http.StatusConflict)
+				}
+			})
+		}
 		mux.HandleFunc("/debug/pprof/", pprof.Index)
 		mux.HandleFunc("/debug/pprof/cmdline", pprof.Cmdline)
 		mux.HandleFunc("/debug/pprof/profile", pprof.Profile)

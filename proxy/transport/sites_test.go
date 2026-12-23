@@ -121,6 +121,7 @@ func newTestTransport(res Resolver, dht DHT) *Transport {
 		dns:            newDNSCache(),
 		dhtCache:       map[string]*dhtRecord{},
 		servers:        map[string]*serverClient{},
+		history:        map[string]*serverHistory{},
 	}
 	t.globalCtx, t.stop = context.WithCancel(context.Background())
 	return t
