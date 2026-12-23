@@ -337,6 +337,10 @@ type serverClient struct {
 	key          string
 	lastHeaderAt int64 // unix nanos of the last response header, any site
 	lastUsed     int64 // unix seconds
+	lastPartAt   int64 // unix nanos of the last body part
+	retired      atomic.Bool
+	identity     int         // set when retired
+	bodyStalls   []bodyStall // guarded by Transport.mx
 }
 
 // serverFor returns the server's shared client, making it on first use.
@@ -411,7 +415,7 @@ func (t *Transport) actorFor(ctx context.Context, host string, stalled RLDP) (an
 				s.mx.Unlock()
 				return act, nil
 			case *rldpInfo:
-				if act.ActiveClient != nil {
+				if act.ActiveClient != nil && !(act.server != nil && act.server.retired.Load()) {
 					// Re-establish an idle ADNL channel on next use (as upstream) — but judged by the
 					// SERVER's shared peer: resetting it because one of its sites was idle would cut
 					// off transfers other sites on the same server have in flight.
@@ -628,6 +632,7 @@ func (t *Transport) dropClient(host string, act *rldpInfo, client RLDP) {
 		t.mx.Lock()
 		if sc := t.servers[act.server.key]; sc != nil && sc.rl == client {
 			delete(t.servers, act.server.key)
+			t.nextIdentityLocked(act.server.key)
 		}
 		t.mx.Unlock()
 	}

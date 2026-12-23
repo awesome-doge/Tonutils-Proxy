@@ -20,6 +20,10 @@ type counters struct {
 	rldpStall     *expvar.Int
 	rldpRetryOK   *expvar.Int
 	rldpFail      *expvar.Int
+	bodyStall     *expvar.Int
+	bodyMoved     *expvar.Int
+	rotated       *expvar.Int
+	rotateHeld    *expvar.Int
 	bagRequests   *expvar.Int
 	bagStartOK    *expvar.Int
 	bagStartFail  *expvar.Int
@@ -46,6 +50,10 @@ var metrics = counters{
 	rldpStall:     expvar.NewInt("rldp_stall"),
 	rldpRetryOK:   expvar.NewInt("rldp_retry_ok"),
 	rldpFail:      expvar.NewInt("rldp_fail"),
+	bodyStall:     expvar.NewInt("body_stall"),         // a body part took longer than BodyStallAfter
+	bodyMoved:     expvar.NewInt("body_moved"),         // such a body, fetched over the new connection
+	rotated:       expvar.NewInt("server_rotated"),     // connections replaced because bodies stalled
+	rotateHeld:    expvar.NewInt("server_rotate_held"), // not replaced: the last time was too recent
 	bagRequests:   expvar.NewInt("bag_requests"),
 	bagStartOK:    expvar.NewInt("bag_start_ok"),
 	bagStartFail:  expvar.NewInt("bag_start_fail"),

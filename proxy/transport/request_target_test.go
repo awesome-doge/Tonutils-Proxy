@@ -70,7 +70,7 @@ func TestTheRequestCarriesThePathAndTheHostTravelsInItsHeader(t *testing.T) {
 		tr := newTestTransport(nil, nil)
 		req := c.make()
 		req.Header.Set("User-Agent", "test")
-		if _, err := tr.doRldpHttp(rec, "digitalmoney.ton", req); err != nil {
+		if _, err := tr.doRldpHttp(&serverClient{rl: rec}, "digitalmoney.ton", req, false); err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
 		if rec.sent.URL != c.want {

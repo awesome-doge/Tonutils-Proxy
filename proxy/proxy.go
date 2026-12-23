@@ -76,6 +76,10 @@ type proxy struct {
 
 var client *http.Client
 
+// RotateServerOf replaces the connection a host uses now (ton2web fork, see transport/rotate.go).
+// Set once the proxy runs; served by the CLI only with -debug-rotate.
+var RotateServerOf = func(host string) error { return errors.New("not started") }
+
 func (p *proxy) ServeHTTP(wr http.ResponseWriter, req *http.Request) {
 	if req.URL.Scheme == "" {
 		// if no scheme - we check forwarded proto
@@ -494,6 +498,15 @@ func RunProxyWithConfig(closerCtx context.Context, addr string, adnlKey ed25519.
 	})
 
 	t := transport.NewTransport(gateProxy, dhtClient, newFastResolver(ctx, dnsAPI, dnsClient), conn, store)
+	t.SetGateFactory(func() (*adnl.Gateway, error) {
+		_, key, err := ed25519.GenerateKey(nil)
+		if err != nil {
+			return nil, err
+		}
+		g := adnl.NewGatewayWithNetManager(key, netMgr)
+		return g, g.StartClient(2)
+	})
+	RotateServerOf = t.RotateServerOf
 	client = &http.Client{
 		Transport: t,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
